@@ -1,0 +1,410 @@
+openapi: 3.0.3
+info:
+  title: RNCrash Learning Playground API
+  version: 1.0.0
+  description: >-
+    Contract for the demo backend used by the React Native CLI learning playground.
+    It supports authentication, learning-module metadata, learner progress, and
+    paginated feed data for list and offline exercises.
+servers:
+  - url: https://api.rncrash.local
+paths:
+  /auth/login:
+    post:
+      summary: Sign in a learner session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/refresh:
+    post:
+      summary: Refresh an expired or expiring session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New token pair issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '401':
+          description: Refresh token invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /me:
+    get:
+      summary: Retrieve the current learner profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          description: Session missing or expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /learning/modules:
+    get:
+      summary: List all learning modules and summary progress
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Module catalog returned
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LearningModule'
+  /learning/modules/{moduleId}:
+    get:
+      summary: Retrieve full details for a learning module
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ModuleId'
+      responses:
+        '200':
+          description: Module detail returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningModuleDetail'
+        '404':
+          description: Module not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /learning/modules/{moduleId}/progress:
+    put:
+      summary: Upsert learner progress for one module
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ModuleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgressUpdateRequest'
+      responses:
+        '200':
+          description: Progress updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleProgressRecord'
+        '400':
+          description: Invalid progress payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /feed/items:
+    get:
+      summary: Return paginated feed items for list and offline exercises
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: cursor
+          schema:
+            type: string
+            nullable: true
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Feed page returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedFeedResponse'
+  /devices/push-token:
+    post:
+      summary: Register a push token for the current learner session
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushTokenRequest'
+      responses:
+        '204':
+          description: Token registered
+        '400':
+          description: Invalid token payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ModuleId:
+      in: path
+      name: moduleId
+      required: true
+      schema:
+        type: string
+  schemas:
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+    RefreshRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+    SessionResponse:
+      type: object
+      required:
+        - accessToken
+        - refreshToken
+        - expiresAt
+        - profile
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        profile:
+          $ref: '#/components/schemas/Profile'
+    Profile:
+      type: object
+      required:
+        - id
+        - displayName
+        - email
+      properties:
+        id:
+          type: string
+        displayName:
+          type: string
+        email:
+          type: string
+          format: email
+    LearningModule:
+      type: object
+      required:
+        - id
+        - slug
+        - title
+        - category
+        - difficulty
+        - progressStatus
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        title:
+          type: string
+        summary:
+          type: string
+        category:
+          type: string
+        difficulty:
+          type: string
+          enum: [intro, intermediate, advanced]
+        progressStatus:
+          type: string
+          enum: [locked, available, in_progress, completed]
+    LearningModuleDetail:
+      allOf:
+        - $ref: '#/components/schemas/LearningModule'
+        - type: object
+          required:
+            - tasks
+          properties:
+            tasks:
+              type: array
+              items:
+                $ref: '#/components/schemas/PracticeTask'
+    PracticeTask:
+      type: object
+      required:
+        - id
+        - title
+        - taskType
+        - successCriteria
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        taskType:
+          type: string
+        successCriteria:
+          type: string
+        requiresCapability:
+          type: string
+          nullable: true
+    ProgressUpdateRequest:
+      type: object
+      required:
+        - status
+        - completedTaskIds
+      properties:
+        status:
+          type: string
+          enum: [available, in_progress, completed]
+        completedTaskIds:
+          type: array
+          items:
+            type: string
+        currentTaskId:
+          type: string
+          nullable: true
+        resumePayload:
+          type: object
+          additionalProperties: true
+    ModuleProgressRecord:
+      type: object
+      required:
+        - moduleId
+        - status
+        - completedTaskIds
+        - attemptCount
+      properties:
+        moduleId:
+          type: string
+        status:
+          type: string
+          enum: [locked, available, in_progress, completed]
+        completedTaskIds:
+          type: array
+          items:
+            type: string
+        currentTaskId:
+          type: string
+          nullable: true
+        attemptCount:
+          type: integer
+        lastVisitedAt:
+          type: string
+          format: date-time
+          nullable: true
+        resumePayload:
+          type: object
+          additionalProperties: true
+    PaginatedFeedResponse:
+      type: object
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeedItem'
+        nextCursor:
+          type: string
+          nullable: true
+    FeedItem:
+      type: object
+      required:
+        - id
+        - title
+        - updatedAt
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        subtitle:
+          type: string
+          nullable: true
+        imageUrl:
+          type: string
+          format: uri
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+        isSaved:
+          type: boolean
+    PushTokenRequest:
+      type: object
+      required:
+        - token
+        - platform
+      properties:
+        token:
+          type: string
+        platform:
+          type: string
+          enum: [ios, android]
+    ErrorResponse:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        recoverable:
+          type: boolean

@@ -1,0 +1,5 @@
+android/app/build/
+coverage/
+ios/build/
+ios/Pods/
+node_modules/
